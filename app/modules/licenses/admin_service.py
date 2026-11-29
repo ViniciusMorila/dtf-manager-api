@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select, update
+from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -36,8 +36,11 @@ from app.modules.licenses.schemas.contract import (
     UsuarioResumo,
 )
 from app.modules.licenses.service import translate_integrity_error, utc_now
-from app.modules.users.models import User
+from app.modules.payments.models import Payment
+from app.modules.subscriptions.models import Subscription
+from app.modules.users.models import User, UserRole
 from app.shared.exceptions.license import (
+    AccountNotDeletable,
     ActivationKeyNotCancellable,
     ActivationKeyNotFound,
     AdminLicenseNotFound,
@@ -274,6 +277,39 @@ def reset_machine(session: Session, *, license_id: UUID, admin_id: UUID, force: 
         return to_admin(license, user, now)
 
     return _run(session, operation)
+
+
+def delete_license_and_account(session: Session, license_id: UUID) -> None:
+    """Exclui a licença e a conta do cliente. A trava do teste (trial_usages) permanece.
+
+    Recusa contas ADMIN e contas com pagamentos (registro financeiro); assinaturas sem
+    pagamento e sessões saem junto. Chaves já usadas mantêm o histórico (licença fica nula).
+    """
+    def operation() -> None:
+        _, user = _locked(session, license_id)
+        if user.role == UserRole.ADMIN or session.scalar(
+            select(Payment.id).where(Payment.user_id == user.id).limit(1),
+        ) is not None:
+            raise AccountNotDeletable()
+        session.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id))
+        session.execute(delete(Subscription).where(Subscription.user_id == user.id))
+        # DELETE direto: a licença sai por ON DELETE CASCADE sem o ORM tentar anular user_id.
+        session.execute(delete(User).where(User.id == user.id))
+        session.expire_all()
+
+    _run(session, operation)
+
+
+def delete_key(session: Session, key_id: UUID) -> None:
+    """Remove a chave; se já foi usada, a licença criada por ela não é afetada."""
+    def operation() -> None:
+        row: ActivationKey | None = session.scalar(
+            select(ActivationKey).where(ActivationKey.id == key_id).with_for_update())
+        if row is None:
+            raise ActivationKeyNotFound()
+        session.execute(delete(ActivationKey).where(ActivationKey.id == row.id))
+
+    _run(session, operation)
 
 
 def update_license(session: Session, *, license_id: UUID, data: AlterarLicencaRequest) -> LicencaAdmin:

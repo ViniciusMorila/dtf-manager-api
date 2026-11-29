@@ -24,7 +24,9 @@ _PAGE: str = r"""<!doctype html>
 body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
 header { display:flex; justify-content:space-between; align-items:center; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel); }
 h1 { font-size:16px; margin:0; } h2 { font-size:15px; margin:0 0 12px; }
-main { max-width:1200px; margin:0 auto; padding:20px 16px; display:grid; gap:16px; }
+main { margin:0; padding:12px; display:grid; gap:12px; justify-items:stretch; }
+main > *, #app { min-width:0; }
+#app { display:grid; gap:12px; }
 section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px; }
 form.row, .row { display:flex; flex-wrap:wrap; gap:8px; align-items:end; }
 label { display:grid; gap:4px; font-size:12px; color:var(--muted); }
@@ -165,6 +167,8 @@ async function loadLicenses() {
     if (item.status === "BLOQUEADA") actions.appendChild(button("Desbloquear", "secondary", () => act("POST", "/admin/licencas/" + item.id + "/desbloquear", undefined, "Licença desbloqueada.")));
     else actions.appendChild(button("Bloquear", "danger", () => { if (confirm("Bloquear a licença de " + item.usuario.nome + "?")) act("POST", "/admin/licencas/" + item.id + "/bloquear", undefined, "Licença bloqueada."); }));
     actions.appendChild(button("Resetar máquina", "secondary", () => resetMachine(item)));
+    const trashLicense = button("🗑", "danger", () => { if (confirm("EXCLUIR a licença e a conta de " + item.usuario.nome + " (" + item.usuario.email + ")? Não dá para desfazer.")) act("DELETE", "/admin/licencas/" + item.id, undefined, "Licença e conta excluídas.").catch(() => {}); });
+    trashLicense.title = "Excluir licença e conta"; trashLicense.setAttribute("aria-label", "Excluir licença e conta"); actions.appendChild(trashLicense);
     body.appendChild(row);
   }
 }
@@ -179,6 +183,8 @@ async function loadKeys() {
     cell(row, item.nome_cliente); cell(row, item.contato_cliente); cell(row, item.email_cliente || "—"); cell(row, item.indicacao || "—"); cell(row, item.observacao || "—"); cell(row, fmt(item.criada_em)); cell(row, fmt(item.usada_em));
     const actions = cell(row, "", "actions");
     if (item.status === "DISPONIVEL") actions.appendChild(button("Cancelar", "danger", () => { if (confirm("Cancelar esta chave?")) act("POST", "/admin/chaves/" + item.id + "/cancelar", undefined, "Chave cancelada."); }));
+    const trashKey = button("🗑", "danger", () => { if (confirm("EXCLUIR a chave " + item.chave_mascarada + "? Não dá para desfazer.")) act("DELETE", "/admin/chaves/" + item.id, undefined, "Chave excluída.").catch(() => {}); });
+    trashKey.title = "Excluir chave"; trashKey.setAttribute("aria-label", "Excluir chave"); actions.appendChild(trashKey);
     body.appendChild(row);
   }
 }

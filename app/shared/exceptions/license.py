@@ -67,6 +67,12 @@ class InvalidActivationKey(LicenseError):
     status_code = 422
 
 
+class AccountNotDeletable(LicenseError):
+    code = "CONTA_NAO_EXCLUIVEL"
+    message = "Esta conta não pode ser excluída: é administradora ou possui pagamentos registrados."
+    status_code = 409
+
+
 class ActivationKeyNotCancellable(LicenseError):
     code = "CHAVE_INVALIDA"
     message = "Somente chaves disponíveis podem ser canceladas."

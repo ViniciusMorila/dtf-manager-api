@@ -640,6 +640,7 @@ def test_admin_routes_denied_for_common_user(api: Api) -> None:
         ("GET", "/admin/licencas", None), ("GET", "/admin/chaves", None),
         ("POST", "/admin/chaves", {"plano": "VITALICIO", "nome_cliente": "x", "contato_cliente": "y"}),
         ("POST", f"/admin/licencas/{uuid4()}/resetar-maquina", {"forcar": True}),
+        ("DELETE", f"/admin/licencas/{uuid4()}", None), ("DELETE", f"/admin/chaves/{uuid4()}", None),
     ):
         response: Response = api.request(method, path, token=account.token, json=body)
         assert response.status_code == 403, path
@@ -1151,3 +1152,41 @@ def test_key_customer_details_are_listed_searched_and_shown_on_license(
 
 def test_generate_key_without_new_fields_still_works(api: Api, admin: Account) -> None:
     assert new_key(api, admin, "MENSAL")
+
+
+def test_admin_deletes_license_and_account_but_trial_lock_stays(api: Api, admin: Account, db: Session) -> None:
+    account, _ = api.register()
+    license_id: str = str(api.license_of(account).id)
+    settle(db)
+    assert api.request("DELETE", f"/admin/licencas/{license_id}", token=admin.token).status_code == 204
+    db.expire_all()
+    assert db.scalar(select(User.id).where(User.email == account.email)) is None
+    assert db.scalar(select(License.id).where(License.id == license_id)) is None
+    settle(db)
+    assert api.login(account).status_code == 401
+    # Trava do teste continua: a mesma máquina não ganha outro teste.
+    assert error_code(api.register(machine=account.machine)[1]) == "TESTE_JA_UTILIZADO"
+    again = api.request("DELETE", f"/admin/licencas/{license_id}", token=admin.token)
+    assert again.status_code == 404
+
+
+def test_admin_account_cannot_be_deleted(api: Api, admin: Account, db: Session) -> None:
+    license_id: str = str(api.license_of(admin).id)
+    settle(db)
+    response: Response = api.request("DELETE", f"/admin/licencas/{license_id}", token=admin.token)
+    assert response.status_code == 409 and error_code(response) == "CONTA_NAO_EXCLUIVEL"
+    assert api.login(admin, machine=None).status_code == 200
+
+
+def test_admin_deletes_available_and_used_keys(api: Api, admin: Account, db: Session) -> None:
+    free: dict = api.request("POST", "/admin/chaves", token=admin.token, json={
+        "plano": "MENSAL", "nome_cliente": "x", "contato_cliente": "y"}).json()
+    assert api.request("DELETE", f"/admin/chaves/{free['id']}", token=admin.token).status_code == 204
+    assert api.request("DELETE", f"/admin/chaves/{free['id']}", token=admin.token).status_code == 404
+    assert api.request("POST", "/licencas/ativar-chave", json={"chave": free["chave"]}).status_code != 200
+    used: dict = api.request("POST", "/admin/chaves", token=admin.token, json={
+        "plano": "MENSAL", "nome_cliente": "x", "contato_cliente": "y"}).json()
+    account, registered = api.register(key=used["chave"])
+    assert registered.status_code == 201
+    assert api.request("DELETE", f"/admin/chaves/{used['id']}", token=admin.token).status_code == 204
+    assert api.login(account).status_code == 200

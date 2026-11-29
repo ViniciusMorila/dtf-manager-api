@@ -62,6 +62,20 @@ def cancelar_chave(chave_id: UUID, admin: AdminDependency, session: SessionDepen
     return admin_service.cancel_key(session, chave_id)
 
 
+@router.delete("/chaves/{chave_id}", status_code=status.HTTP_204_NO_CONTENT)
+def excluir_chave(chave_id: UUID, admin: AdminDependency, session: SessionDependency,
+                  response: Response) -> None:
+    _no_store(response)
+    admin_service.delete_key(session, chave_id)
+
+
+@router.delete("/licencas/{licenca_id}", status_code=status.HTTP_204_NO_CONTENT)
+def excluir_licenca(licenca_id: UUID, admin: AdminDependency, session: SessionDependency,
+                    response: Response) -> None:
+    _no_store(response)
+    admin_service.delete_license_and_account(session, licenca_id)
+
+
 @router.get("/licencas", response_model=ListaLicencas)
 def listar_licencas(admin: AdminDependency, session: SessionDependency, response: Response,
                     status_filter: Annotated[LicenseState | None, Query(alias="status")] = None,
