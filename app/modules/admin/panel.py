@@ -69,6 +69,9 @@ td.actions { display:flex; gap:6px; }
         </select></label>
         <label>Nome do cliente <input name="nome_cliente" required maxlength="200"></label>
         <label>Contato do cliente <input name="contato_cliente" required maxlength="200"></label>
+        <label>E-mail do cliente <input name="email_cliente" type="email" maxlength="320"></label>
+        <label>Indicação <input name="indicacao" maxlength="100"></label>
+        <label>Observação <input name="observacao" maxlength="1000"></label>
         <button type="submit">Gerar</button>
       </form>
       <div id="new-key" hidden>
@@ -82,12 +85,12 @@ td.actions { display:flex; gap:6px; }
       <form id="license-filter" class="row">
         <label>Status <select name="status"><option value="">Todos</option><option>ATIVA</option><option>EXPIRADA</option><option>BLOQUEADA</option></select></label>
         <label>Plano <select name="plano"><option value="">Todos</option><option>TESTE</option><option>MENSAL</option><option>SEMESTRAL</option><option>ANUAL</option><option>VITALICIO</option></select></label>
-        <label>Nome, e-mail, telefone ou indicação <input name="busca" maxlength="200"></label>
+        <label>Nome, e-mail, telefone, indicação ou observação <input name="busca" maxlength="200"></label>
         <button type="submit">Filtrar</button>
       </form>
       <p id="license-total" class="muted"></p>
       <div class="table-wrap"><table>
-        <thead><tr><th>Cliente</th><th>Indicação</th><th>Cadastro</th><th>Plano</th><th>Status</th><th>Expira</th><th>Dias</th><th>Máquina</th><th>Telefone</th><th>Resets</th><th>Ações</th></tr></thead>
+        <thead><tr><th>Cliente</th><th>Indicação</th><th>Cadastro</th><th>Plano</th><th>Status</th><th>Expira</th><th>Dias</th><th>Máquina</th><th>Telefone</th><th>Contato</th><th>Observação</th><th>Resets</th><th>Ações</th></tr></thead>
         <tbody id="license-rows"></tbody>
       </table></div>
     </section>
@@ -97,12 +100,12 @@ td.actions { display:flex; gap:6px; }
       <form id="key-filter" class="row">
         <label>Status <select name="status"><option value="">Todos</option><option>DISPONIVEL</option><option>USADA</option><option>CANCELADA</option></select></label>
         <label>Plano <select name="plano"><option value="">Todos</option><option>TESTE</option><option>MENSAL</option><option>SEMESTRAL</option><option>ANUAL</option><option>VITALICIO</option></select></label>
-        <label>Nome ou contato <input name="busca" maxlength="200"></label>
+        <label>Nome, contato, e-mail, indicação ou observação <input name="busca" maxlength="200"></label>
         <button type="submit">Filtrar</button>
       </form>
       <p id="key-total" class="muted"></p>
       <div class="table-wrap"><table>
-        <thead><tr><th>Chave</th><th>Plano</th><th>Status</th><th>Cliente</th><th>Contato</th><th>Criada</th><th>Usada</th><th>Ações</th></tr></thead>
+        <thead><tr><th>Chave</th><th>Plano</th><th>Status</th><th>Cliente</th><th>Contato</th><th>E-mail</th><th>Indicação</th><th>Observação</th><th>Criada</th><th>Usada</th><th>Ações</th></tr></thead>
         <tbody id="key-rows"></tbody>
       </table></div>
     </section>
@@ -156,6 +159,7 @@ async function loadLicenses() {
     cell(row, item.data_expiracao ? fmt(item.data_expiracao) : "Vitalícia");
     cell(row, item.dias_restantes === null ? "—" : String(item.dias_restantes));
     cell(row, item.id_maquina || "livre"); cell(row, item.telefone || "—");
+    cell(row, item.contato_cliente || "—"); cell(row, item.observacao || "—");
     cell(row, item.contador_resets + (item.data_ultimo_reset ? " (último " + fmt(item.data_ultimo_reset) + ")" : ""));
     const actions = cell(row, "", "actions");
     if (item.status === "BLOQUEADA") actions.appendChild(button("Desbloquear", "secondary", () => act("POST", "/admin/licencas/" + item.id + "/desbloquear", undefined, "Licença desbloqueada.")));
@@ -172,7 +176,7 @@ async function loadKeys() {
   for (const item of data.itens) {
     const row = document.createElement("tr");
     cell(row, item.chave_mascarada); cell(row, item.plano); cell(row, item.status, "badge " + item.status);
-    cell(row, item.nome_cliente); cell(row, item.contato_cliente); cell(row, fmt(item.criada_em)); cell(row, fmt(item.usada_em));
+    cell(row, item.nome_cliente); cell(row, item.contato_cliente); cell(row, item.email_cliente || "—"); cell(row, item.indicacao || "—"); cell(row, item.observacao || "—"); cell(row, fmt(item.criada_em)); cell(row, fmt(item.usada_em));
     const actions = cell(row, "", "actions");
     if (item.status === "DISPONIVEL") actions.appendChild(button("Cancelar", "danger", () => { if (confirm("Cancelar esta chave?")) act("POST", "/admin/chaves/" + item.id + "/cancelar", undefined, "Chave cancelada."); }));
     body.appendChild(row);
@@ -214,7 +218,7 @@ $("key-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = new FormData(event.target);
   try {
-    const data = await api("POST", "/admin/chaves", { plano: form.get("plano"), nome_cliente: form.get("nome_cliente"), contato_cliente: form.get("contato_cliente") });
+    const data = await api("POST", "/admin/chaves", { plano: form.get("plano"), nome_cliente: form.get("nome_cliente"), contato_cliente: form.get("contato_cliente"), email_cliente: form.get("email_cliente"), indicacao: form.get("indicacao"), observacao: form.get("observacao") });
     $("new-key-value").textContent = data.chave; $("new-key").hidden = false;
     event.target.reset(); show("Chave gerada.", "ok"); await loadKeys();
   } catch (error) { show(error.message, "error"); }

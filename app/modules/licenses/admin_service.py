@@ -56,21 +56,25 @@ from app.shared.utils.calendar import add_calendar_months
 MAX_PAGE: int = 200
 
 
-def to_admin(license: License, user: User, now: datetime) -> LicencaAdmin:
+def to_admin(license: License, user: User, now: datetime, key: ActivationKey | None = None) -> LicencaAdmin:
     return LicencaAdmin(
         id=license.id, usuario=UsuarioResumo(id=user.id, nome=user.name, email=user.email,
-                                             indicacao=user.referral, cadastrado_em=user.created_at),
+                                             indicacao=user.referral or (key.referral if key else None), cadastrado_em=user.created_at),
         plano=license.plan, status=license.status, data_ativacao=license.activated_at,
         data_expiracao=license.expires_at, dias_restantes=days_remaining(license, now),
         id_maquina=license.machine_id, telefone=license.phone, contador_resets=license.reset_count,
-        data_ultimo_reset=license.last_reset_at, criado_em=license.created_at, atualizado_em=license.updated_at,
+        data_ultimo_reset=license.last_reset_at,
+        contato_cliente=key.customer_contact if key else None,
+        email_cliente=key.customer_email if key else None, observacao=key.notes if key else None,
+        criado_em=license.created_at, atualizado_em=license.updated_at,
     )
 
 
 def key_to_admin(key: ActivationKey) -> ChaveAdmin:
     return ChaveAdmin(
         id=key.id, chave_mascarada=mask_activation_key(key.key_suffix), plano=key.plan, status=key.status,
-        nome_cliente=key.customer_name, contato_cliente=key.customer_contact, licenca_id=key.license_id,
+        nome_cliente=key.customer_name, contato_cliente=key.customer_contact,
+        email_cliente=key.customer_email, indicacao=key.referral, observacao=key.notes, licenca_id=key.license_id,
         criada_em=key.created_at, usada_em=key.used_at, cancelada_em=key.cancelled_at,
     )
 
@@ -107,7 +111,8 @@ def generate_key(session: Session, *, admin_id: UUID, data: GerarChaveRequest) -
         row: ActivationKey = ActivationKey(
             key_hash=hash_activation_key(key, secret), key_suffix=key[-4:], plan=data.plano,
             status=ActivationKeyStatus.DISPONIVEL, customer_name=data.nome_cliente,
-            customer_contact=data.contato_cliente, created_by=admin_id,
+            customer_contact=data.contato_cliente, customer_email=data.email_cliente,
+            referral=data.indicacao, notes=data.observacao, created_by=admin_id,
         )
         session.add(row)
         session.flush()
@@ -128,7 +133,10 @@ def list_keys(session: Session, *, status: ActivationKeyStatus | None, plan: Lic
         if search:
             pattern: str = _like(search.strip())
             statement = statement.where(or_(ActivationKey.customer_name.ilike(pattern, escape="\\"),
-                                            ActivationKey.customer_contact.ilike(pattern, escape="\\")))
+                                            ActivationKey.customer_contact.ilike(pattern, escape="\\"),
+                                            ActivationKey.customer_email.ilike(pattern, escape="\\"),
+                                            ActivationKey.referral.ilike(pattern, escape="\\"),
+                                            ActivationKey.notes.ilike(pattern, escape="\\")))
         total: int = _count(session, statement)
         rows = session.scalars(statement.order_by(ActivationKey.created_at.desc(), ActivationKey.id)
                                .limit(min(limit, MAX_PAGE)).offset(offset)).all()
@@ -174,12 +182,26 @@ def list_licenses(session: Session, *, status: LicenseState | None, plan: Licens
             digits: str = "".join(character for character in term if character.isdigit())
             if digits:
                 conditions.append(License.phone.like(_like(digits), escape="\\"))
+            conditions.append(select(ActivationKey.id).where(
+                ActivationKey.license_id == License.id,
+                or_(*(column.ilike(_like(term), escape="\\") for column in (
+                    ActivationKey.customer_contact, ActivationKey.customer_email,
+                    ActivationKey.referral, ActivationKey.notes))),
+            ).exists())
             statement = statement.where(or_(*conditions))
         total: int = _count(session, statement)
         rows = session.execute(statement.order_by(License.created_at.desc(), License.id)
                                .limit(min(limit, MAX_PAGE)).offset(offset)
                                .execution_options(populate_existing=True)).all()
-        return ListaLicencas(total=total, itens=[to_admin(license, user, now) for license, user in rows])
+        keys: dict[UUID, ActivationKey] = {}
+        # Dados do cliente vêm da chave mais recente usada nesta licença (ativação ou renovação).
+        for key in session.scalars(select(ActivationKey).where(
+            ActivationKey.license_id.in_([license.id for license, _ in rows]),
+        ).order_by(ActivationKey.used_at.asc().nulls_first(), ActivationKey.created_at.asc())):
+            if key.license_id is not None:
+                keys[key.license_id] = key
+        return ListaLicencas(total=total, itens=[to_admin(license, user, now, keys.get(license.id))
+                                                 for license, user in rows])
 
     return _run(session, operation)
 

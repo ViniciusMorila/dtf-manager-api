@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.access_log import RedactAdminQueryFilter
@@ -23,6 +24,7 @@ from app.modules.licenses.rules import (
     renewed_expiration,
     state_after_change,
 )
+from app.modules.licenses.schemas.contract import GerarChaveRequest
 from app.shared.exceptions.api import TooManyRequests
 from app.shared.exceptions.license import LicenseAlreadyLifetime
 from app.shared.security.activation_key import (
@@ -372,3 +374,35 @@ def test_create_app_installs_redaction_once(isolated: None) -> None:
     create_app()
     filters = [item for item in logging.getLogger("uvicorn.access").filters if isinstance(item, RedactAdminQueryFilter)]
     assert len(filters) == 1
+
+
+# --- Dados do cliente ao gerar chave ----------------------------------------------------
+
+def key_request(**extra: object) -> GerarChaveRequest:
+    return GerarChaveRequest.model_validate(
+        {"plano": "MENSAL", "nome_cliente": "Ana", "contato_cliente": "11999990000", **extra})
+
+
+def test_key_request_without_new_fields_is_unchanged() -> None:
+    data: GerarChaveRequest = key_request()
+    assert (data.email_cliente, data.indicacao, data.observacao) == (None, None, None)
+
+
+def test_key_request_normalizes_new_fields() -> None:
+    data: GerarChaveRequest = key_request(
+        email_cliente=" ANA@Example.com ", indicacao="  Instagram  ", observacao="  pago via Pix  ")
+    assert (data.email_cliente, data.indicacao, data.observacao) == (
+        "ana@example.com", "Instagram", "pago via Pix")
+
+
+@pytest.mark.parametrize("empty", ["", "   ", None])
+def test_key_request_empty_optional_fields_become_none(empty: str | None) -> None:
+    data: GerarChaveRequest = key_request(email_cliente=empty, indicacao=empty, observacao=empty)
+    assert (data.email_cliente, data.indicacao, data.observacao) == (None, None, None)
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("email_cliente", "nao-e-email"), ("indicacao", "x" * 101), ("observacao", "x" * 1001)])
+def test_key_request_rejects_invalid_optional_fields(field: str, value: str) -> None:
+    with pytest.raises(ValidationError):
+        key_request(**{field: value})

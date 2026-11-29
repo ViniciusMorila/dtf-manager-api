@@ -73,10 +73,30 @@ def _strip_required(value: str) -> str:
     return stripped
 
 
+def _strip_optional(value: str | None) -> str | None:
+    """Espaços das pontas removidos; texto vazio vira None."""
+    if value is None:
+        return None
+    return value.strip() or None
+
+
 class GerarChaveRequest(InputSchema):
     plano: LicensePlanCode
     nome_cliente: Annotated[Text200, AfterValidator(_strip_required)]
     contato_cliente: Annotated[Text200, AfterValidator(_strip_required)]
+    email_cliente: EmailStr | None = None
+    indicacao: Annotated[str | None, Field(max_length=100), AfterValidator(_strip_optional)] = None
+    observacao: Annotated[str | None, Field(max_length=1000), AfterValidator(_strip_optional)] = None
+
+    @field_validator("email_cliente", mode="before")
+    @classmethod
+    def blank_email_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("email_cliente")
+    @classmethod
+    def lowercase_customer_email(cls, value: EmailStr | None) -> str | None:
+        return str(value).lower() if value is not None else None
 
 
 class ChaveAdmin(BaseModel):
@@ -88,6 +108,9 @@ class ChaveAdmin(BaseModel):
     status: ActivationKeyStatus
     nome_cliente: str
     contato_cliente: str
+    email_cliente: str | None = None
+    indicacao: str | None = None
+    observacao: str | None = None
     licenca_id: UUID | None
     criada_em: UTCDateTime
     usada_em: UTCDateTime | None
@@ -124,6 +147,10 @@ class LicencaAdmin(BaseModel):
     telefone: str | None
     contador_resets: int
     data_ultimo_reset: UTCDateTime | None
+    # Dados do cliente informados ao gerar a chave que ativou ou renovou esta licença.
+    contato_cliente: str | None = None
+    email_cliente: str | None = None
+    observacao: str | None = None
     criado_em: UTCDateTime
     atualizado_em: UTCDateTime
 

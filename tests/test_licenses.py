@@ -50,7 +50,7 @@ from app.shared.utils.calendar import add_calendar_months
 from scripts.backfill_licenses import backfill_licenses
 from scripts.seed_admin import PromotionRefused, seed_admin
 
-HEAD: str = "0004_user_referral"
+HEAD: str = "0005_key_customer_details"
 
 
 @pytest.fixture
@@ -1126,3 +1126,28 @@ def test_reset_history_survives_account_deletion(api: Api, admin: Account, db: S
     assert history.license_id is None
     assert history.previous_machine_id == account.machine.lower()
     assert history.performed_by == db.scalar(select(User.id).where(User.email == admin.email))
+
+
+def test_key_customer_details_are_listed_searched_and_shown_on_license(
+    api: Api, admin: Account, db: Session,
+) -> None:
+    created: Response = api.request("POST", "/admin/chaves", token=admin.token, json={
+        "plano": "MENSAL", "nome_cliente": "Cliente Detalhes", "contato_cliente": "(11) 97777-6666",
+        "email_cliente": "Detalhes@Example.com", "indicacao": " Parceiro Omega ", "observacao": "pago em dinheiro"})
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert (body["email_cliente"], body["indicacao"], body["observacao"]) == (
+        "detalhes@example.com", "Parceiro Omega", "pago em dinheiro")
+    for term in ("omega", "detalhes@example", "em dinheiro"):
+        found = api.request("GET", f"/admin/chaves?busca={term}", token=admin.token).json()["itens"]
+        assert body["id"] in [item["id"] for item in found], term
+    account, registered = api.register(key=body["chave"])
+    assert registered.status_code == 201, registered.text
+    listed = api.request("GET", "/admin/licencas?busca=pago em dinheiro", token=admin.token).json()["itens"]
+    assert [item["usuario"]["email"] for item in listed] == [account.email]
+    assert listed[0]["observacao"] == "pago em dinheiro" and listed[0]["usuario"]["indicacao"] == "Parceiro Omega"
+    assert listed[0]["contato_cliente"] == "(11) 97777-6666"
+
+
+def test_generate_key_without_new_fields_still_works(api: Api, admin: Account) -> None:
+    assert new_key(api, admin, "MENSAL")
