@@ -17,6 +17,7 @@ from app.modules.licenses.models import (
     LicensePlanCode,
     LicenseReset,
     LicenseState,
+    TrialUsage,
 )
 from app.modules.licenses.rules import (
     RESET_LIMIT,
@@ -280,17 +281,26 @@ def reset_machine(session: Session, *, license_id: UUID, admin_id: UUID, force: 
 
 
 def delete_license_and_account(session: Session, license_id: UUID) -> None:
-    """Exclui a licença e a conta do cliente. A trava do teste (trial_usages) permanece.
+    """Exclui a licença e a conta do cliente e libera a trava do teste (trial_usages).
+
+    Saem os registros da conta e os da máquina e do telefone da licença, para o mesmo
+    equipamento poder se cadastrar de novo com teste.
 
     Recusa contas ADMIN e contas com pagamentos (registro financeiro); assinaturas sem
     pagamento e sessões saem junto. Chaves já usadas mantêm o histórico (licença fica nula).
     """
     def operation() -> None:
-        _, user = _locked(session, license_id)
+        license, user = _locked(session, license_id)
         if user.role == UserRole.ADMIN or session.scalar(
             select(Payment.id).where(Payment.user_id == user.id).limit(1),
         ) is not None:
             raise AccountNotDeletable()
+        released = [TrialUsage.user_id == user.id]
+        if license.machine_id is not None:
+            released.append(TrialUsage.machine_id == license.machine_id)
+        if license.phone is not None:
+            released.append(TrialUsage.phone == license.phone)
+        session.execute(delete(TrialUsage).where(or_(*released)))
         session.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id))
         session.execute(delete(Subscription).where(Subscription.user_id == user.id))
         # DELETE direto: a licença sai por ON DELETE CASCADE sem o ORM tentar anular user_id.

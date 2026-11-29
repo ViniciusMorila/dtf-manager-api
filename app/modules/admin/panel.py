@@ -167,7 +167,7 @@ async function loadLicenses() {
     if (item.status === "BLOQUEADA") actions.appendChild(button("Desbloquear", "secondary", () => act("POST", "/admin/licencas/" + item.id + "/desbloquear", undefined, "Licença desbloqueada.")));
     else actions.appendChild(button("Bloquear", "danger", () => { if (confirm("Bloquear a licença de " + item.usuario.nome + "?")) act("POST", "/admin/licencas/" + item.id + "/bloquear", undefined, "Licença bloqueada."); }));
     actions.appendChild(button("Resetar máquina", "secondary", () => resetMachine(item)));
-    const trashLicense = button("🗑", "danger", () => { if (confirm("EXCLUIR a licença e a conta de " + item.usuario.nome + " (" + item.usuario.email + ")? Não dá para desfazer.")) act("DELETE", "/admin/licencas/" + item.id, undefined, "Licença e conta excluídas.").catch(() => {}); });
+    const trashLicense = button("🗑", "danger", () => { if (confirm("EXCLUIR a licença e a conta de " + item.usuario.nome + " (" + item.usuario.email + ")? A máquina e o telefone dele ficam livres para um novo teste. Não dá para desfazer.")) act("DELETE", "/admin/licencas/" + item.id, undefined, "Licença e conta excluídas.").catch(() => {}); });
     trashLicense.title = "Excluir licença e conta"; trashLicense.setAttribute("aria-label", "Excluir licença e conta"); actions.appendChild(trashLicense);
     body.appendChild(row);
   }

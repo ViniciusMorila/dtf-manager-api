@@ -1154,7 +1154,7 @@ def test_generate_key_without_new_fields_still_works(api: Api, admin: Account) -
     assert new_key(api, admin, "MENSAL")
 
 
-def test_admin_deletes_license_and_account_but_trial_lock_stays(api: Api, admin: Account, db: Session) -> None:
+def test_admin_deletes_license_and_account_and_releases_trial_lock(api: Api, admin: Account, db: Session) -> None:
     account, _ = api.register()
     license_id: str = str(api.license_of(account).id)
     settle(db)
@@ -1164,8 +1164,12 @@ def test_admin_deletes_license_and_account_but_trial_lock_stays(api: Api, admin:
     assert db.scalar(select(License.id).where(License.id == license_id)) is None
     settle(db)
     assert api.login(account).status_code == 401
-    # Trava do teste continua: a mesma máquina não ganha outro teste.
-    assert error_code(api.register(machine=account.machine)[1]) == "TESTE_JA_UTILIZADO"
+    # A trava do teste também é apagada: a mesma máquina e o mesmo telefone podem se cadastrar de novo.
+    assert db.scalars(select(TrialUsage).where(TrialUsage.machine_id == account.machine.lower())).first() is None
+    settle(db)
+    _, again_registered = api.register(machine=account.machine, phone=account.phone)
+    assert again_registered.status_code == 201, again_registered.text
+    assert again_registered.json()["licenca"]["plano"] == "TESTE"
     again = api.request("DELETE", f"/admin/licencas/{license_id}", token=admin.token)
     assert again.status_code == 404
 
